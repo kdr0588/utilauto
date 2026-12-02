@@ -16,10 +16,13 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from ..config import Config, ProviderConfig
-from ..dates import pick_latest
+from ..dates import first_date, labeled_date, pick_latest
 from ..storage import is_pdf
 
 log = logging.getLogger(__name__)
+
+
+DOWNLOAD_WORDS = r"download|\bpdf\b"
 
 
 class LoginError(RuntimeError):
@@ -96,6 +99,8 @@ class PortalProvider:
         "download": r"download|\bpdf\b|view (your )?bill|view statement|view invoice",
         "login_error": r"incorrect|invalid|not recogni[sz]ed|try again|locked",
     }
+
+    default_bills_url = ""
 
     def __init__(self, pcfg: ProviderConfig, cfg: Config):
         self.pcfg = pcfg
@@ -234,9 +239,10 @@ class PortalProvider:
         log.warning("%s: address %r not found on the page; continuing with the default account", self.display_name, addr)
 
     def go_to_bills(self, page) -> None:
-        if self.pcfg.bills_url:
-            log.info("%s: opening bills page %s", self.display_name, self.pcfg.bills_url)
-            page.goto(self.pcfg.bills_url, wait_until="domcontentloaded", timeout=60000)
+        bills_url = self.pcfg.bills_url or self.default_bills_url
+        if bills_url:
+            log.info("%s: opening bills page %s", self.display_name, bills_url)
+            page.goto(bills_url, wait_until="domcontentloaded", timeout=60000)
         elif not self._click_by_text(page, self.sel["bills_link"]):
             log.warning("%s: no bills/billing link found; looking for a bill on the current page", self.display_name)
         self._settle(page)
@@ -252,27 +258,64 @@ class PortalProvider:
                 found.append((frame, item))
         return found
 
-    def find_latest_bill(self, page, password: str) -> LatestBill:
-        self.login(page, password)
-        self.select_account(page)
-        self.go_to_bills(page)
-
+    def _scan(self, page) -> List[tuple]:
         cands: List[tuple] = []
         for _ in range(3):  # bill lists often load a moment after the page
             cands = self._candidates(page, self.sel["download"], "c")
             if cands:
                 break
             page.wait_for_timeout(3000)
+        for i, (_, c) in enumerate(cands):
+            log.info("%s: candidate %d: %r | row: %r", self.display_name, i, c["label"][:80], c["rowText"][:120])
+        return cands
+
+    def _page_bill_date(self, page) -> Optional[date]:
+        """A date labelled 'Bill date', 'Statement date', etc. anywhere on the page."""
+        for frame in page.frames:
+            try:
+                text = frame.inner_text("body")
+            except Exception:
+                continue
+            d = labeled_date(text, self.cfg.slash_date_order, not_after=date.today())
+            if d:
+                return d
+        return None
+
+    def find_latest_bill(self, page, password: str) -> LatestBill:
+        self.login(page, password)
+        self.select_account(page)
+        self.go_to_bills(page)
+
+        cands = self._scan(page)
         if not cands:
             raise BillNotFoundError("No download / PDF / view-bill button found on the bills page.")
 
-        for i, (_, c) in enumerate(cands):
-            log.info("%s: candidate %d: %r | row: %r", self.display_name, i, c["label"][:80], c["rowText"][:120])
-        idx, bill_date = pick_latest([(i, c["rowText"]) for i, (_, c) in enumerate(cands)],
-                                     self.cfg.slash_date_order, today=date.today())
+        # If nothing has a date and nothing is an actual download, the matches are
+        # menu links like "View bills & other documents": follow one and look again.
+        has_dates = any(first_date(c["rowText"], self.cfg.slash_date_order) for _, c in cands)
+        is_download = [bool(re.search(DOWNLOAD_WORDS, c["label"], re.I)) for _, c in cands]
+        if not has_dates and not any(is_download):
+            frame, c = cands[0]
+            log.info("%s: following %r to the bill list", self.display_name, c["label"][:60])
+            frame.locator(f'[data-utilauto="{c["id"]}"]').first.click()
+            self._settle(page)
+            page.wait_for_timeout(2000)
+            cands = self._scan(page)
+            if not cands:
+                raise BillNotFoundError("Opened the bill list but found no download / PDF button.")
+            is_download = [bool(re.search(DOWNLOAD_WORDS, c["label"], re.I)) for _, c in cands]
+
+        rows = [(i, c["rowText"]) for i, (_, c) in enumerate(cands)]
+        idx, bill_date = pick_latest(rows, self.cfg.slash_date_order, today=date.today())
+        if bill_date is None and any(is_download) and not is_download[idx]:
+            idx = is_download.index(True)  # prefer a real Download / PDF button
         frame, c = cands[idx]
         if bill_date is None:
-            log.warning("%s: could not read a bill date; using the first bill listed", self.display_name)
+            bill_date = self._page_bill_date(page)
+            if bill_date:
+                log.info("%s: bill date %s read from the page", self.display_name, bill_date)
+            else:
+                log.info("%s: no bill date on the page; will read it from the PDF", self.display_name)
         log.info("%s: newest bill %s (%r)", self.display_name, bill_date, c["label"][:80])
         return LatestBill(bill_date, frame, c["id"], c["label"], c["rowText"])
 
@@ -290,7 +333,12 @@ class PortalProvider:
                 ct = (r.headers or {}).get("content-type", "").lower()
             except Exception:
                 ct = ""
-            if "application/pdf" in ct or r.url.lower().split("?")[0].endswith(".pdf"):
+            try:
+                cd = (r.headers or {}).get("content-disposition", "").lower()
+            except Exception:
+                cd = ""
+            if ("application/pdf" in ct or ".pdf" in cd or "attachment" in cd
+                    or r.url.lower().split("?")[0].endswith(".pdf")):
                 pdf_responses.append(r)
 
         def on_page(p):
@@ -317,6 +365,8 @@ class PortalProvider:
                     target = new_pages[-1] if new_pages else page
                     self._settle(target, 5000)
                     second = self._candidates(target, r"download|\bpdf\b|save", "s")
+                    if target is page:  # don't click the same button again
+                        second = [(f, c) for f, c in second if c["label"] != bill.label]
                     if second:
                         frame, c = second[0]
                         log.info("%s: clicking %r in the bill viewer", self.display_name, c["label"][:60])

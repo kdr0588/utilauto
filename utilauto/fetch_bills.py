@@ -19,6 +19,7 @@ from typing import List, Optional
 from .config import Config, load_config
 from .keychain import get_password
 from .notify import notify
+from .pdfdate import pdf_bill_date
 from .providers import ALIASES, PROVIDERS
 from .storage import (
     DriveNotFoundError,
@@ -104,6 +105,14 @@ def run_provider(pw, key: str, cfg: Config, base: Optional[Path], today: date, a
         data = provider.download(page, bill)
         if not is_pdf(data):
             raise RuntimeError("Downloaded file is not a PDF")
+        if bill.bill_date is None:
+            bill.bill_date = pdf_bill_date(data, cfg.slash_date_order, not_after=today)
+            when = bill.bill_date.isoformat() if bill.bill_date else "unknown date"
+            log.info("%s: bill date from the PDF: %s", name, when)
+            if base and bill.bill_date and not args.force:
+                existing = bill_already_saved(base, pcfg.file_label, bill.bill_date)
+                if existing:
+                    return name, NOTHING_NEW, f"newest bill ({when}) is already saved: {existing.parent.name}/{existing.name}"
         if args.dry_run:
             return name, FOUND, f"found bill dated {when}, {len(data) // 1024} KB (dry run, not saved)"
 

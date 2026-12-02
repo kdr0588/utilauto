@@ -33,10 +33,11 @@ def find_my_drive(configured: str = "", home: Optional[Path] = None) -> Path:
     if len(candidates) == 1:
         return candidates[0]
     if not candidates:
-        # Older Drive for Desktop versions mounted a volume instead.
-        legacy = Path("/Volumes/GoogleDrive/My Drive")
-        if legacy.is_dir():
-            return legacy
+        # Older Drive for Desktop versions mounted a volume, and Backup and Sync
+        # used ~/Google Drive.
+        for legacy in (Path("/Volumes/GoogleDrive/My Drive"), home / "Google Drive" / "My Drive", home / "Google Drive"):
+            if legacy.is_dir():
+                return legacy
         raise DriveNotFoundError(
             "Google Drive for Desktop folder not found. Install and sign in to Drive for Desktop, "
             "or set drive.my_drive_path in config.toml."

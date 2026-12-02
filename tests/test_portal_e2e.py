@@ -42,6 +42,46 @@ BILLS = """<html><body><h1>Billing history</h1><table>
 </table></body></html>"""
 
 
+# Toronto Hydro style: one Download link on the account summary, bill date
+# shown elsewhere on the page (not in the link's row).
+SUMMARY = """<html><body><h1>Account summary</h1>
+<section><h2>Your latest bill</h2><p>Bill date: November 24, 2026</p><p>Amount due $120.00</p></section>
+<section><div><div><div><div><div><div><div><a href="/pdf/2" download>Download</a>
+</div></div></div></div></div></div></div></section></body></html>"""
+
+# Distributel style: a menu page whose matches are only navigation links.
+MENU = """<html><body><h1>Billing &amp; Payment</h1>
+<a href="/invoices">View bills &amp; other documents</a>
+<div>Last invoiced amount $.00 <a href="/invoices">View bill</a></div></body></html>"""
+
+# No date anywhere on the page; it is only printed inside the PDF.
+NODATE = """<html><body><h1>Bills</h1><a href="/pdf/2" download>Download PDF</a></body></html>"""
+
+
+def make_pdf(text: str) -> bytes:
+    """Minimal one-page PDF with extractable text."""
+    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
 def make_handler(mode: str, seen: dict):
     def link(n):
         if mode == "anchor":
@@ -87,11 +127,21 @@ def make_handler(mode: str, seen: dict):
                 seen["account"] = q["id"][0]
                 return self._send(ACCOUNT.format(id=q["id"][0]))
             if u.path == "/bills":
+                if mode == "summary":
+                    return self._send(SUMMARY)
+                if mode == "menu":
+                    return self._send(MENU)
+                if mode == "nodate":
+                    return self._send(NODATE)
+                return self._send(BILLS.format(l1=link(1), l2=link(2), l3=link(3)))
+            if u.path == "/invoices":
                 return self._send(BILLS.format(l1=link(1), l2=link(2), l3=link(3)))
             if u.path.startswith("/pdf/"):
                 n = u.path.rsplit("/", 1)[1]
                 seen["pdf"] = n
-                return self._send(f"%PDF-1.4\nbill {n}\n%%EOF".encode(), "application/pdf")
+                dates = {"1": "October 24, 2026", "2": "November 24, 2026", "3": "September 24, 2026"}
+                return self._send(make_pdf(f"bill {n} Bill date: {dates[n]}"), "application/pdf",
+                                  headers=[("Content-Disposition", f'attachment; filename="bill{n}.pdf"')])
             self._send("not found", code=404)
 
     return H
@@ -128,7 +178,7 @@ address_match = "23 Alcester"
     return cfg
 
 
-@pytest.mark.parametrize("portal", ["anchor", "popup"], indirect=True)
+@pytest.mark.parametrize("portal", ["anchor", "popup", "summary", "menu", "nodate"], indirect=True)
 def test_fetch_newest_bill(tmp_path, monkeypatch, portal):
     url, seen = portal
     from utilauto import fetch_bills

@@ -1,6 +1,6 @@
 from datetime import date
 
-from utilauto.dates import find_dates, first_date, pick_latest
+from utilauto.dates import find_dates, first_date, labeled_date, pick_latest
 
 
 def test_formats():
@@ -27,3 +27,10 @@ def test_pick_latest():
 
 def test_pick_latest_without_dates_takes_first():
     assert pick_latest([(0, "Download"), (1, "Download")]) == (0, None)
+
+
+def test_labeled_date():
+    text = "Account 123 Printed 2026-12-01 Bill date: November 24, 2026 Due date Dec 15, 2026"
+    assert labeled_date(text) == date(2026, 11, 24)
+    assert labeled_date("Statement Date Nov 24 2026") == date(2026, 11, 24)
+    assert labeled_date("Amount $120 on Nov 24, 2026") is None

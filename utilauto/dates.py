@@ -85,3 +85,18 @@ def pick_latest(rows: Sequence[Tuple[int, str]], slash_order: str = "MDY", today
         if d and (best_date is None or d > best_date):
             best_idx, best_date = idx, d
     return best_idx, best_date
+
+
+_LABEL = re.compile(
+    r"(bill(ing)?|statement|invoice|issue|document)\s+date|date\s+of\s+(bill|statement|invoice)|bill\s+issued",
+    re.I,
+)
+
+
+def labeled_date(text: str, slash_order: str = "MDY", not_after: Optional[date] = None) -> Optional[date]:
+    """The date right after a label such as 'Bill date:' or 'Statement date'."""
+    for m in _LABEL.finditer(text or ""):
+        d = first_date(text[m.end(): m.end() + 60], slash_order, not_after)
+        if d:
+            return d
+    return None

@@ -11,6 +11,8 @@ class Distributel(PortalProvider):
     """
 
     display_name = "Distributel"
+    # Seen on the first live run: Billing & Payment > View bills & other documents.
+    default_bills_url = "https://myaccount.distributel.ca/Distributel_Portal/#/billingPayment/viewInvoices"
     default_selectors = {
         **PortalProvider.default_selectors,
         "bills_link": r"bill(ing)? history|view (my |your )?bills?|my bills|billing|invoices?|statements?",
