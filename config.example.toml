@@ -1,0 +1,47 @@
+# utilauto settings. Copy to config.toml (scripts/install.sh does this for you).
+# No passwords here: they live in the macOS Keychain under keychain_service.
+
+[drive]
+# Leave blank to auto-detect ~/Library/CloudStorage/GoogleDrive-<account>/My Drive.
+# Set it if more than one Google account is signed in to Drive for Desktop.
+my_drive_path = ""
+# Bills go in <My Drive>/<folder>/<YYYY-MM>/
+folder = "23 Alcester Court/Utilities"
+
+[general]
+log_dir = "~/Library/Logs/utilauto"
+# Saved browser sessions, so the portals see a returning device.
+browser_profile_dir = "~/Library/Application Support/utilauto/browser"
+# How to read dates like 03/04/2026 on the bill pages: "MDY" or "DMY".
+slash_date_order = "MDY"
+
+[toronto_hydro]
+enabled = true
+username = "__TORONTO_HYDRO_USERNAME__"
+keychain_service = "utilauto.torontohydro"
+file_label = "Toronto Hydro"
+login_url = "https://www.torontohydro.com/login"
+# Optional: paste the address of the bill history page after logging in once.
+bills_url = ""
+# Picks this account if the portal lists more than one.
+address_match = "23 Alcester"
+
+# Optional overrides if the site layout needs tuning. CSS for the first three,
+# regular expressions (matched against link/button text) for the rest.
+[toronto_hydro.selectors]
+# username = "#email"
+# password = "#password"
+# submit = "button[type=submit]"
+# bills_link = "billing history"
+# download = "download"
+
+[distributel]
+enabled = true
+username = "__DISTRIBUTEL_USERNAME__"
+keychain_service = "utilauto.distributel"
+file_label = "Distributel"
+login_url = "https://myaccount.distributel.ca/"
+bills_url = ""
+address_match = ""
+
+[distributel.selectors]

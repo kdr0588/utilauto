@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Installed to ~/Library/LaunchAgents by scripts/install.sh, which fills in the
+  __PLACEHOLDERS__. Runs at 9:00 AM on the 1st of each month, plus a quiet
+  catch-up on the 8th for bills posted late (it does nothing if this month's
+  bills are already saved). If the Mac is asleep at 9:00, macOS runs it on wake.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.utilauto.fetchbills</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__REPO_DIR__/.venv/bin/python</string>
+    <string>-m</string>
+    <string>utilauto.fetch_bills</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__REPO_DIR__</string>
+
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict>
+      <key>Day</key><integer>1</integer>
+      <key>Hour</key><integer>9</integer>
+      <key>Minute</key><integer>0</integer>
+    </dict>
+    <dict>
+      <key>Day</key><integer>8</integer>
+      <key>Hour</key><integer>9</integer>
+      <key>Minute</key><integer>0</integer>
+    </dict>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin</string>
+    <key>PLAYWRIGHT_BROWSERS_PATH</key>
+    <string>__HOME__/Library/Caches/ms-playwright</string>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/utilauto/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/utilauto/launchd.err.log</string>
+
+  <key>RunAtLoad</key>
+  <false/>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>
