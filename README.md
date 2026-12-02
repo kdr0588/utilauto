@@ -1,6 +1,6 @@
 # utilauto
 
-Downloads the newest **Toronto Hydro**, **Distributel** and **Enbridge** bills for 23 Alcester Court once a month, saves them to Google Drive, and adds each one as a row in the **Alcester Utilities Log** sheet:
+Downloads the newest **Toronto Hydro**, **Distributel**, **Enbridge** and **City of Toronto** (water) bills for 23 Alcester Court once a month, saves them to Google Drive, and adds each one as a row in the **Alcester Utilities Log** sheet:
 
 ```
 My Drive/23 Alcester Court/Utilities/2026-12/2026-11-24 Toronto Hydro.pdf
@@ -30,11 +30,13 @@ cd ~/utilauto
 The installer:
 1. Creates `.venv` and installs Playwright with its Chromium browser.
 2. Asks for your logins and writes `config.toml`. Run again after a `git pull`: it adds new sections (like Enbridge) to your existing file without touching what is there.
-3. Asks for each password at a hidden prompt and stores it in the Keychain as `utilauto.torontohydro`, `utilauto.distributel` and `utilauto.enbridge`.
+3. Asks for each password at a hidden prompt and stores it in the Keychain as `utilauto.torontohydro`, `utilauto.distributel`, `utilauto.enbridge` and `utilauto.citytoronto`.
 4. Optionally sets up Google Sheet logging (below).
 5. Installs the schedule in `~/Library/LaunchAgents/com.utilauto.fetchbills.plist`.
 
 Enbridge sometimes asks to "Enable multi-factor authentication" after login. The script clicks **Skip MFA**.
+
+The City of Toronto bill comes about every 4 months, so most months it reports "nothing new". The script starts at MyToronto Pay (`https://mytorontopay.toronto.ca/`). If you sign in somewhere else to see your water bill, put that page's address in `login_url` under `[city_toronto]`.
 
 ## Google Sheet logging
 
@@ -43,7 +45,7 @@ Each new bill becomes a row in the `Log` tab of **Alcester Utilities Log**, in t
 | Column | Filled with |
 |---|---|
 | Year | `=YEAR(D)` |
-| Utility | Electricity (Toronto Hydro) / Internet (Distributel) / Natural gas (Enbridge) |
+| Utility | Electricity (Toronto Hydro) / Internet (Distributel) / Natural gas (Enbridge) / Water and sewer (City of Toronto) |
 | Period start, Period end | billing period read from the PDF |
 | Bill amount | total current charges read from the PDF |
 | Adjustment | 0 (you edit this for prorating) |
@@ -107,7 +109,7 @@ The log and a screenshot of the page where it stopped are in `~/Library/Logs/uti
 ## Everyday commands
 
 ```bash
-.venv/bin/python -m utilauto.fetch_bills --only hydro          # just one site (hydro, distributel, gas)
+.venv/bin/python -m utilauto.fetch_bills --only hydro          # just one site (hydro, distributel, gas, water)
 .venv/bin/python -m utilauto.fetch_bills --force               # fetch again even if this month is saved
 tail -50 ~/Library/Logs/utilauto/fetch_bills.log               # what happened last time
 ```

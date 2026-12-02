@@ -27,6 +27,7 @@ PROMPTS = {
     "__TORONTO_HYDRO_USERNAME__": "Toronto Hydro login (email or username): ",
     "__DISTRIBUTEL_USERNAME__": "Distributel MyAccount login (email or username): ",
     "__ENBRIDGE_USERNAME__": "Enbridge My Account login (email or username): ",
+    "__CITY_TORONTO_USERNAME__": "City of Toronto (MyToronto Pay) login (email or username): ",
 }
 _HEADER = re.compile(r"^\[([A-Za-z0-9_]+)(\.[A-Za-z0-9_.]+)?\]\s*$", re.M)
 

@@ -12,12 +12,13 @@ except ModuleNotFoundError:  # pragma: no cover
 
 REPO_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = REPO_DIR / "config.toml"
-PROVIDER_KEYS = ("toronto_hydro", "distributel", "enbridge")
+PROVIDER_KEYS = ("toronto_hydro", "distributel", "enbridge", "city_toronto")
 # Match the Utility names already used in the "Alcester Utilities Log" sheet.
 DEFAULT_UTILITY_NAMES = {
     "toronto_hydro": "Electricity (Toronto Hydro)",
     "distributel": "Internet (Distributel)",
     "enbridge": "Natural gas (Enbridge)",
+    "city_toronto": "Water and sewer (City of Toronto)",
 }
 DEFAULT_ADJ_NOTES = {"distributel": "Fixed monthly"}
 

@@ -156,7 +156,7 @@ def run_provider(pw, key: str, cfg: Config, base: Optional[Path], today: date, a
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--only", action="append", help="hydro, distributel or enbridge (repeatable)")
+    ap.add_argument("--only", action="append", help="hydro, distributel, gas or water (repeatable)")
     ap.add_argument("--headed", action="store_true", help="show the browser window")
     ap.add_argument("--dry-run", action="store_true", help="log in and find the bill, but save nothing")
     ap.add_argument("--force", action="store_true", help="download even if this month's bill is already saved")
@@ -176,7 +176,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         try:
             keys = [ALIASES[o.lower()] for o in args.only]
         except KeyError as exc:
-            ap.error(f"unknown provider {exc}; use hydro, distributel or enbridge")
+            ap.error(f"unknown provider {exc}; use hydro, distributel, gas or water")
     keys = [k for k in keys if k in cfg.providers and cfg.providers[k].enabled]
 
     base: Optional[Path] = None

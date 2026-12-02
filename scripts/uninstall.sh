@@ -9,7 +9,7 @@ rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
 echo "Schedule removed."
 
 if [[ "${1:-}" == "--all" ]]; then
-  for svc in utilauto.torontohydro utilauto.distributel utilauto.enbridge utilauto.sheets; do
+  for svc in utilauto.torontohydro utilauto.distributel utilauto.enbridge utilauto.citytoronto utilauto.sheets; do
     while security delete-generic-password -s "$svc" >/dev/null 2>&1; do :; done
   done
   rm -rf "$HOME/Library/Application Support/utilauto"

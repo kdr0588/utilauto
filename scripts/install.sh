@@ -62,6 +62,7 @@ echo "==> 3/5  Keychain passwords"
 store_password utilauto.torontohydro "$(read_username toronto_hydro)" "Toronto Hydro"
 store_password utilauto.distributel "$(read_username distributel)" "Distributel"
 store_password utilauto.enbridge "$(read_username enbridge)" "Enbridge"
+store_password utilauto.citytoronto "$(read_username city_toronto)" "City of Toronto"
 
 echo "==> 4/5  Google Sheet logging (Alcester Utilities Log)"
 SHEETS_URL="$(.venv/bin/python -c 'from utilauto.config import load_config; c = load_config().sheets; print(c.web_app_url if c.enabled else "")')"

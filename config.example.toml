@@ -59,6 +59,20 @@ address_match = "23 Alcester"
 # After login Enbridge may offer "Enable MFA"; the script clicks "Skip MFA".
 # interstitial_skip = "skip mfa"
 
+[city_toronto]
+# Water, wastewater and solid waste. Billed about every 4 months.
+enabled = true
+username = "__CITY_TORONTO_USERNAME__"
+keychain_service = "utilauto.citytoronto"
+file_label = "City of Toronto"
+# MyToronto Pay. If this isn't the page where you sign in to see your utility
+# bill, replace it with the address of that page.
+login_url = "https://mytorontopay.toronto.ca/"
+bills_url = ""
+address_match = "23 Alcester"
+
+[city_toronto.selectors]
+
 # Adds each new bill as a row in the "Alcester Utilities Log" sheet (Log tab).
 # Set up with the steps in README.md ("Google Sheet logging").
 [sheets]
