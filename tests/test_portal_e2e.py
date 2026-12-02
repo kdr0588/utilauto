@@ -54,6 +54,17 @@ MENU = """<html><body><h1>Billing &amp; Payment</h1>
 <a href="/invoices">View bills &amp; other documents</a>
 <div>Last invoiced amount $.00 <a href="/invoices">View bill</a></div></body></html>"""
 
+# Distributel bill list: Date | Type | Download, where Download is an unlabeled icon.
+ICONCOL = """<html><head><style>.ico{display:inline-block;width:16px;height:16px;cursor:pointer}</style></head>
+<body><h1>View bills</h1><table>
+<thead><tr><th>Date</th><th>Type</th><th>Download</th></tr></thead>
+<tr><td>November 6, 2026</td><td>Invoice</td><td><span class="ico glyphicon glyphicon-save" ng-click="get(2)" data-n="2"></span></td></tr>
+<tr><td>October 7, 2026</td><td>Invoice</td><td><span class="ico glyphicon glyphicon-save" ng-click="get(1)" data-n="1"></span></td></tr>
+<tr><td>September 4, 2026</td><td>Invoice</td><td><span class="ico glyphicon glyphicon-save" ng-click="get(3)" data-n="3"></span></td></tr>
+</table>
+<script>document.querySelectorAll('.ico').forEach(e => e.addEventListener('click',
+  () => { location.href = '/pdf/' + e.dataset.n; }));</script></body></html>"""
+
 # No date anywhere on the page; it is only printed inside the PDF.
 NODATE = """<html><body><h1>Bills</h1><a href="/pdf/2" download>Download PDF</a></body></html>"""
 
@@ -131,6 +142,8 @@ def make_handler(mode: str, seen: dict):
                     return self._send(SUMMARY)
                 if mode == "menu":
                     return self._send(MENU)
+                if mode == "iconcol":
+                    return self._send(ICONCOL)
                 if mode == "nodate":
                     return self._send(NODATE)
                 return self._send(BILLS.format(l1=link(1), l2=link(2), l3=link(3)))
@@ -140,6 +153,8 @@ def make_handler(mode: str, seen: dict):
                 n = u.path.rsplit("/", 1)[1]
                 seen["pdf"] = n
                 dates = {"1": "October 24, 2026", "2": "November 24, 2026", "3": "September 24, 2026"}
+                if mode == "iconcol":
+                    dates = {"1": "October 7, 2026", "2": "November 6, 2026", "3": "September 4, 2026"}
                 return self._send(make_pdf(f"bill {n} Bill date: {dates[n]}"), "application/pdf",
                                   headers=[("Content-Disposition", f'attachment; filename="bill{n}.pdf"')])
             self._send("not found", code=404)
@@ -150,11 +165,16 @@ def make_handler(mode: str, seen: dict):
 @pytest.fixture
 def portal(request):
     seen: dict = {}
+    seen["mode"] = request.param
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), make_handler(request.param, seen))
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     yield f"http://127.0.0.1:{srv.server_address[1]}", seen
     srv.shutdown()
+
+
+def url_mode(seen: dict) -> str:
+    return seen.get("mode", "")
 
 
 def write_config(tmp_path: Path, url: str) -> Path:
@@ -178,7 +198,7 @@ address_match = "23 Alcester"
     return cfg
 
 
-@pytest.mark.parametrize("portal", ["anchor", "popup", "summary", "menu", "nodate"], indirect=True)
+@pytest.mark.parametrize("portal", ["anchor", "popup", "summary", "menu", "nodate", "iconcol"], indirect=True)
 def test_fetch_newest_bill(tmp_path, monkeypatch, portal):
     url, seen = portal
     from utilauto import fetch_bills
@@ -198,7 +218,8 @@ def test_fetch_newest_bill(tmp_path, monkeypatch, portal):
     assert seen["email"] == "don@example.com"
     assert seen["account"] == "2"  # the 23 Alcester Court account
     month = date.today().strftime("%Y-%m")
-    saved = tmp_path / "My Drive/23 Alcester Court/Utilities" / month / "2026-11-24 Toronto Hydro.pdf"
+    bill_day = "2026-11-06" if "iconcol" in url_mode(seen) else "2026-11-24"
+    saved = tmp_path / "My Drive/23 Alcester Court/Utilities" / month / f"{bill_day} Toronto Hydro.pdf"
     assert saved.read_bytes().startswith(b"%PDF")
     assert b"bill 2" in saved.read_bytes()
 

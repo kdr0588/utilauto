@@ -55,15 +55,30 @@ _FIND_CANDIDATES_JS = r"""
     return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
   };
   const out = [];
-  const els = document.querySelectorAll('a, button, [role=button], [role=link], [onclick], input[type=button]');
+  const CLICKABLE = 'a, button, [role=button], [role=link], [onclick], [ng-click], [data-ng-click], input[type=button]';
+  const ICONS = 'i, svg, img, span[class*=icon i], span[class*=glyph i], span[class*=fa-]';
+  const els = document.querySelectorAll(CLICKABLE + ', ' + ICONS);
+  const cls = (e) => (e.getAttribute && e.getAttribute('class')) || '';
   for (const el of els) {
+    // A bare icon counts only if it isn't inside a link/button (that one is checked itself).
+    if (!el.matches(CLICKABLE) && el.parentElement && el.parentElement.closest(CLICKABLE)) continue;
     if (!visible(el)) continue;
     let label = [el.innerText, el.value, el.getAttribute('aria-label'), el.getAttribute('title'),
-                 el.getAttribute('href'), el.hasAttribute('download') ? 'download' : '']
+                 el.getAttribute('href'), el.getAttribute('alt'), el.hasAttribute('download') ? 'download' : '',
+                 cls(el)]
                 .filter(Boolean).join(' | ');
-    el.querySelectorAll('[aria-label],[title],img[alt]').forEach((c) => {
-      label += ' | ' + (c.getAttribute('aria-label') || c.getAttribute('title') || c.getAttribute('alt') || '');
+    el.querySelectorAll('[aria-label],[title],img[alt],[class],use').forEach((c) => {
+      label += ' | ' + (c.getAttribute('aria-label') || c.getAttribute('title') || c.getAttribute('alt') || '')
+             + ' ' + cls(c) + ' ' + (c.getAttribute('href') || c.getAttribute('xlink:href') || '');
     });
+    // Table column header, e.g. an unlabeled icon under a "Download" heading.
+    const td = el.closest('td, [role=gridcell], [role=cell]');
+    if (td && td.cellIndex !== undefined) {
+      const table = td.closest('table');
+      const head = table && (table.querySelector('thead tr') || table.rows[0]);
+      const th = head && head.cells[td.cellIndex];
+      if (th && th !== td) label += ' | column: ' + (th.innerText || '').trim();
+    }
     if (!re.test(label)) continue;
     let row = el.closest('tr, li, [role=row]');
     if (!row || !dateRe.test(row.innerText || '')) {
