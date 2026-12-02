@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from .config import Config, load_config
-from .keychain import get_password
+from .keychain import KeychainError, get_password
 from .notify import notify
 from .pdftext import bill_details
 from .sheets import build_row, log_bill
@@ -66,7 +66,7 @@ def save_debug(page, log_dir: Path, key: str) -> Optional[Path]:
         return None
 
 
-def run_provider(pw, key: str, cfg: Config, base: Optional[Path], today: date, args) -> tuple:
+def run_provider(pw, key: str, cfg: Config, base: Optional[Path], today: date, args, headed: bool = False) -> tuple:
     pcfg = cfg.providers[key]
     provider = PROVIDERS[key](pcfg, cfg)
     name = provider.display_name
@@ -84,7 +84,7 @@ def run_provider(pw, key: str, cfg: Config, base: Optional[Path], today: date, a
         str(profile),
         # Optional: point at a different Chromium/Chrome binary.
         executable_path=os.environ.get("UTILAUTO_BROWSER_PATH") or None,
-        headless=not args.headed,
+        headless=not headed,
         accept_downloads=True,
         locale="en-CA",
         timezone_id="America/Toronto",
@@ -154,10 +154,40 @@ def run_provider(pw, key: str, cfg: Config, base: Optional[Path], today: date, a
         context.close()
 
 
+def _failure(name: str, exc: BaseException) -> tuple:
+    return name, FAILED, (str(exc).splitlines() or [type(exc).__name__])[0][:200]
+
+
+def run_with_fallback(pw, key: str, name: str, cfg: Config, base: Optional[Path], today: date, args) -> tuple:
+    """Run headless; if the login or download fails, retry once in a visible browser window.
+
+    Some sites block or behave differently for headless browsers. Keychain and
+    config problems are not retried, since a window can't fix them.
+    """
+    try:
+        return run_provider(pw, key, cfg, base, today, args, headed=args.headed)
+    except KeychainError as exc:
+        log.error("%s failed: %s", name, exc)
+        return _failure(name, exc)
+    except Exception as exc:
+        log.exception("%s failed%s", name, "" if args.headed else " (headless)")
+        if args.headed or args.no_headed_retry or not cfg.headed_retry:
+            return _failure(name, exc)
+    log.warning("%s: retrying in a visible browser window", name)
+    try:
+        name_, status, detail = run_provider(pw, key, cfg, base, today, args, headed=True)
+        return name_, status, f"{detail} (needed a visible browser window)"
+    except Exception as exc:
+        log.exception("%s failed again in a visible browser window", name)
+        return _failure(name, exc)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--only", action="append", help="hydro, distributel, gas or water (repeatable)")
     ap.add_argument("--headed", action="store_true", help="show the browser window")
+    ap.add_argument("--no-headed-retry", action="store_true",
+                    help="don't retry a failed site in a visible browser window")
     ap.add_argument("--dry-run", action="store_true", help="log in and find the bill, but save nothing")
     ap.add_argument("--force", action="store_true", help="download even if this month's bill is already saved")
     ap.add_argument("--inspect", action="store_true", help="pause in the Playwright Inspector on the bills page (use with --headed)")
@@ -197,11 +227,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     with sync_playwright() as pw:
         for key in keys:
             name = PROVIDERS[key].display_name
-            try:
-                results.append(run_provider(pw, key, cfg, base, today, args))
-            except Exception as exc:
-                log.exception("%s failed", name)
-                results.append((name, FAILED, str(exc).splitlines()[0][:200]))
+            results.append(run_with_fallback(pw, key, name, cfg, base, today, args))
 
     for name, status, detail in results:
         log.info("%s: %s, %s", name, status, detail)

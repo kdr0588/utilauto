@@ -274,7 +274,8 @@ def test_wrong_password_fails_cleanly(tmp_path, monkeypatch, portal):
     monkeypatch.setattr(fetch_bills, "get_password", lambda service, account: "wrong")
     cfg = write_config(tmp_path, url)
     try:
-        rc = fetch_bills.main(["--config", str(cfg), "--no-notify"])
+        # No screen in CI for the visible-window retry; that path is tested in test_fallback.py.
+        rc = fetch_bills.main(["--config", str(cfg), "--no-notify", "--no-headed-retry"])
     except Exception as exc:
         if "Executable doesn't exist" in str(exc):
             pytest.skip("Chromium not installed")

@@ -59,6 +59,7 @@ class Config:
     log_dir: Path
     slash_date_order: str
     providers: Dict[str, ProviderConfig]
+    headed_retry: bool = True
     sheets: SheetsConfig = field(default_factory=SheetsConfig)
 
 
@@ -126,5 +127,6 @@ def load_config(path: Optional[Path] = None) -> Config:
         ),
         log_dir=_expand(general.get("log_dir", "~/Library/Logs/utilauto")),
         slash_date_order=order,
+        headed_retry=bool(general.get("headed_retry", True)),
         providers=providers,
     )

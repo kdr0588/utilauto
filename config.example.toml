@@ -14,6 +14,9 @@ log_dir = "~/Library/Logs/utilauto"
 browser_profile_dir = "~/Library/Application Support/utilauto/browser"
 # How to read dates like 03/04/2026 on the bill pages: "MDY" or "DMY".
 slash_date_order = "MDY"
+# Runs without a browser window. If a site's login or download fails that way,
+# retry that site once in a visible browser window.
+headed_retry = true
 
 [toronto_hydro]
 enabled = true

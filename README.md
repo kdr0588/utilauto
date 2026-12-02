@@ -106,6 +106,10 @@ The log and a screenshot of the page where it stopped are in `~/Library/Logs/uti
 
 `--headed --inspect` stops on the bills page with the Playwright Inspector open so you can see what is clickable.
 
+## Browser window
+
+Runs use a hidden browser. If a site's login fails or no bill PDF arrives, the script retries that site once in a visible browser window, which some sites need. The notification then says "(needed a visible browser window)". Turn this off with `headed_retry = false` under `[general]` in `config.toml`, or `--no-headed-retry` for one run. For a scheduled run to open the window, you must be logged in to the Mac.
+
 ## Everyday commands
 
 ```bash
