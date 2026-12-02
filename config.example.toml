@@ -1,0 +1,89 @@
+# utilauto settings. Copy to config.toml (scripts/install.sh does this for you).
+# No passwords here: they live in the macOS Keychain under keychain_service.
+
+[drive]
+# Leave blank to auto-detect ~/Library/CloudStorage/GoogleDrive-<account>/My Drive.
+# Set it if more than one Google account is signed in to Drive for Desktop.
+my_drive_path = ""
+# Bills go in <My Drive>/<folder>/<YYYY-MM>/
+folder = "23 Alcester Court/Utilities"
+
+[general]
+log_dir = "~/Library/Logs/utilauto"
+# Saved browser sessions, so the portals see a returning device.
+browser_profile_dir = "~/Library/Application Support/utilauto/browser"
+# How to read dates like 03/04/2026 on the bill pages: "MDY" or "DMY".
+slash_date_order = "MDY"
+# Runs without a browser window. If a site's login or download fails that way,
+# retry that site once in a visible browser window.
+headed_retry = true
+
+[toronto_hydro]
+enabled = true
+username = "__TORONTO_HYDRO_USERNAME__"
+keychain_service = "utilauto.torontohydro"
+file_label = "Toronto Hydro"
+login_url = "https://www.torontohydro.com/login"
+# Optional: paste the address of the bill history page after logging in once.
+bills_url = ""
+# Picks this account if the portal lists more than one.
+address_match = "23 Alcester"
+
+# Optional overrides if the site layout needs tuning. CSS for the first three,
+# regular expressions (matched against link/button text) for the rest.
+[toronto_hydro.selectors]
+# username = "#email"
+# password = "#password"
+# submit = "button[type=submit]"
+# bills_link = "billing history"
+# download = "download"
+
+[distributel]
+enabled = true
+username = "__DISTRIBUTEL_USERNAME__"
+keychain_service = "utilauto.distributel"
+file_label = "Distributel"
+login_url = "https://myaccount.distributel.ca/"
+bills_url = ""
+address_match = ""
+
+[distributel.selectors]
+
+[enbridge]
+enabled = true
+username = "__ENBRIDGE_USERNAME__"
+keychain_service = "utilauto.enbridge"
+file_label = "Enbridge"
+login_url = "https://myaccount.enbridgegas.com/"
+bills_url = ""
+address_match = "23 Alcester"
+
+[enbridge.selectors]
+# After login Enbridge may offer "Enable MFA"; the script clicks "Skip MFA".
+# interstitial_skip = "skip mfa"
+
+[city_toronto]
+# Water, wastewater and solid waste. Billed about every 4 months.
+enabled = true
+username = "__CITY_TORONTO_USERNAME__"
+keychain_service = "utilauto.citytoronto"
+file_label = "City of Toronto"
+# MyToronto Pay. If this isn't the page where you sign in to see your utility
+# bill, replace it with the address of that page.
+login_url = "https://mytorontopay.toronto.ca/"
+bills_url = ""
+address_match = "23 Alcester"
+
+[city_toronto.selectors]
+
+# Adds each new bill as a row in the "Alcester Utilities Log" sheet (Log tab).
+# Set up with the steps in README.md ("Google Sheet logging").
+[sheets]
+enabled = false
+web_app_url = ""
+split = 0.35
+
+# Optional: if a bill's amount or period is read wrong, add lines like these
+# under that site's section above (regular expressions, tried first):
+#   amount_labels = ["total current charges"]
+#   period_labels = ["billing period"]
