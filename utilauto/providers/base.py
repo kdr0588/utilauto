@@ -113,6 +113,7 @@ class PortalProvider:
         "bills_link": r"bill(ing)? history|view (my |your )?bills?|past bills|my bills|statements?|invoices?|billing",
         "download": r"download|\bpdf\b|view (your )?bill|view statement|view invoice",
         "login_error": r"incorrect|invalid|not recogni[sz]ed|try again|locked",
+        "interstitial_skip": r"^\s*(skip( mfa| for now)?|remind me later|not now|maybe later|no,? thanks)\s*$",
     }
 
     default_bills_url = ""
@@ -213,7 +214,17 @@ class PortalProvider:
                 raise LoginError("The site rejected the login. Check the username in config.toml and the Keychain password.")
             raise LoginError("Still on the login page 45 seconds after submitting (possible CAPTCHA or new verification step).")
         self._settle(page)
+        self._skip_interstitials(page)
         log.info("%s: logged in, now at %s", self.display_name, page.url)
+
+    def _skip_interstitials(self, page) -> None:
+        """Dismiss post-login prompts such as Enbridge's "Enable MFA? Skip MFA"."""
+        for _ in range(3):
+            if not self._click_by_text(page, self.sel["interstitial_skip"], roles=("button", "link")):
+                return
+            log.info("%s: skipped a post-login prompt", self.display_name)
+            self._settle(page)
+            page.wait_for_timeout(1000)
 
     def select_account(self, page) -> None:
         """If the portal shows several accounts, pick the one at the configured address."""
@@ -380,8 +391,12 @@ class PortalProvider:
                     target = new_pages[-1] if new_pages else page
                     self._settle(target, 5000)
                     second = self._candidates(target, r"download|\bpdf\b|save", "s")
-                    if target is page:  # don't click the same button again
-                        second = [(f, c) for f, c in second if c["label"] != bill.label]
+                    if target is page:
+                        # Prefer a different button (e.g. in a viewer), but some sites
+                        # (Toronto Hydro) only send the PDF on a second click of the same one.
+                        others = [(f, c) for f, c in second if c["label"] != bill.label]
+                        same = [(f, c) for f, c in second if c["label"] == bill.label]
+                        second = others or same
                     if second:
                         frame, c = second[0]
                         log.info("%s: clicking %r in the bill viewer", self.display_name, c["label"][:60])

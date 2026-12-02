@@ -11,6 +11,7 @@ Set UTILAUTO_BROWSER_PATH to use a specific Chromium binary.
 from __future__ import annotations
 
 import http.server
+import json
 import os
 import threading
 import urllib.parse
@@ -20,6 +21,8 @@ from pathlib import Path
 import pytest
 
 pw = pytest.importorskip("playwright.sync_api")
+
+from pdfutil import make_pdf  # noqa: E402
 
 LOGIN = """<html><body><h1>Sign in</h1>
 <form method=post action=/do-login>
@@ -65,32 +68,25 @@ ICONCOL = """<html><head><style>.ico{display:inline-block;width:16px;height:16px
 <script>document.querySelectorAll('.ico').forEach(e => e.addEventListener('click',
   () => { location.href = '/pdf/' + e.dataset.n; }));</script></body></html>"""
 
+# Enbridge: after login, an "Enable MFA" prompt that must be skipped.
+MFA = """<html><body><h1>Enable multi-factor authentication</h1>
+<p>Multi-factor authentication enhances the security of your account.</p>
+<button onclick="location.href='/mfa-skip'">Skip MFA</button>
+<button onclick="location.href='/mfa-enable'">Enable MFA</button></body></html>"""
+
+# Toronto Hydro: the first click on Download only prepares the bill; the PDF
+# arrives on a second click of the same link.
+SECONDCLICK = """<html><body><h1>Account summary</h1><p>Bill date: November 24, 2026</p>
+<a id=dl href="#">Download</a>
+<script>let n = 0; document.getElementById('dl').addEventListener('click', (e) => {
+  e.preventDefault(); n += 1; if (n >= 2) location.href = '/pdf/2'; });</script></body></html>"""
+
 # No date anywhere on the page; it is only printed inside the PDF.
 NODATE = """<html><body><h1>Bills</h1><a href="/pdf/2" download>Download PDF</a></body></html>"""
 
 
-def make_pdf(text: str) -> bytes:
-    """Minimal one-page PDF with extractable text."""
-    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
-    objs = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
-        b"/Resources << /Font << /F1 5 0 R >> >> >>",
-        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ]
-    out = bytearray(b"%PDF-1.4\n")
-    offsets = []
-    for i, o in enumerate(objs, 1):
-        offsets.append(len(out))
-        out += f"{i} 0 obj\n".encode() + o + b"\nendobj\n"
-    xref = len(out)
-    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
-    for off in offsets:
-        out += f"{off:010d} 00000 n \n".encode()
-    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
-    return bytes(out)
+def u_path(path: str) -> str:
+    return urllib.parse.urlparse(path).path
 
 
 def make_handler(mode: str, seen: dict):
@@ -119,19 +115,31 @@ def make_handler(mode: str, seen: dict):
 
         def do_POST(self):
             length = int(self.headers.get("Content-Length") or 0)
-            form = urllib.parse.parse_qs(self.rfile.read(length).decode())
+            raw = self.rfile.read(length).decode()
+            form = urllib.parse.parse_qs(raw)
+            if u_path(self.path) == "/webapp":
+                seen.setdefault("sheet_rows", []).append(json.loads(raw))
+                return self._send("", code=302, headers=[("Location", "/webapp-result")])
             seen["email"] = form.get("email", [""])[0]
             if form.get("pw", [""])[0] != "s3cret":
                 return self._send(LOGIN.replace("<h1>", "<p>Invalid password</p><h1>"))
-            self._send("", code=303, headers=[("Location", "/dash"), ("Set-Cookie", "session=ok; Path=/")])
+            nxt = "/mfa" if mode == "mfa" else "/dash"
+            self._send("", code=303, headers=[("Location", nxt), ("Set-Cookie", "session=ok; Path=/")])
 
         def do_GET(self):
             u = urllib.parse.urlparse(self.path)
             q = urllib.parse.parse_qs(u.query)
             if u.path == "/login":
                 return self._send(LOGIN)
+            if u.path == "/webapp-result":  # Apps Script answers after a redirect
+                return self._send(json.dumps({"ok": True, "status": "added", "row": 41}), "application/json")
             if not self._authed():
                 return self._send("", code=303, headers=[("Location", "/login")])
+            if u.path == "/mfa":
+                return self._send(MFA)
+            if u.path == "/mfa-skip":
+                seen["skipped_mfa"] = True
+                return self._send("", code=303, headers=[("Location", "/dash")])
             if u.path == "/dash":
                 return self._send(DASH)
             if u.path == "/account":
@@ -144,6 +152,8 @@ def make_handler(mode: str, seen: dict):
                     return self._send(MENU)
                 if mode == "iconcol":
                     return self._send(ICONCOL)
+                if mode == "secondclick":
+                    return self._send(SECONDCLICK)
                 if mode == "nodate":
                     return self._send(NODATE)
                 return self._send(BILLS.format(l1=link(1), l2=link(2), l3=link(3)))
@@ -155,7 +165,9 @@ def make_handler(mode: str, seen: dict):
                 dates = {"1": "October 24, 2026", "2": "November 24, 2026", "3": "September 24, 2026"}
                 if mode == "iconcol":
                     dates = {"1": "October 7, 2026", "2": "November 6, 2026", "3": "September 4, 2026"}
-                return self._send(make_pdf(f"bill {n} Bill date: {dates[n]}"), "application/pdf",
+                text = (f"bill {n} Bill date: {dates[n]} Billing period: October 30, 2026 to "
+                        f"November 28, 2026 Total current charges $105.74 Amount due $105.74")
+                return self._send(make_pdf(text), "application/pdf",
                                   headers=[("Content-Disposition", f'attachment; filename="bill{n}.pdf"')])
             self._send("not found", code=404)
 
@@ -194,16 +206,22 @@ keychain_service = "utilauto.test"
 file_label = "Toronto Hydro"
 login_url = "{url}/login"
 address_match = "23 Alcester"
+[sheets]
+enabled = true
+web_app_url = "{url}/webapp"
 """)
     return cfg
 
 
-@pytest.mark.parametrize("portal", ["anchor", "popup", "summary", "menu", "nodate", "iconcol"], indirect=True)
+@pytest.mark.parametrize("portal", ["anchor", "popup", "summary", "menu", "nodate", "iconcol", "mfa", "secondclick"], indirect=True)
 def test_fetch_newest_bill(tmp_path, monkeypatch, portal):
     url, seen = portal
     from utilauto import fetch_bills
 
+    from utilauto import sheets
+
     monkeypatch.setattr(fetch_bills, "get_password", lambda service, account: "s3cret")
+    monkeypatch.setattr(sheets, "get_password", lambda service, account: "sheet-token")
     cfg = write_config(tmp_path, url)
     args = ["--config", str(cfg), "--no-notify"]
 
@@ -222,6 +240,20 @@ def test_fetch_newest_bill(tmp_path, monkeypatch, portal):
     saved = tmp_path / "My Drive/23 Alcester Court/Utilities" / month / f"{bill_day} Toronto Hydro.pdf"
     assert saved.read_bytes().startswith(b"%PDF")
     assert b"bill 2" in saved.read_bytes()
+    if url_mode(seen) == "mfa":
+        assert seen.get("skipped_mfa")
+
+    # One sheet row, matching the Log tab's layout.
+    assert len(seen["sheet_rows"]) == 1
+    row = seen["sheet_rows"][0]
+    assert row["token"] == "sheet-token"
+    assert row["utility"] == "Electricity (Toronto Hydro)"
+    assert (row["period_start"], row["period_end"]) == ("2026-10-30", "2026-11-28")
+    assert row["amount"] == 105.74
+    assert row["split"] == 0.35
+    assert row["statement"] == date.today().strftime("%b %Y") + " (draft, not sent)"
+    assert row["source"] == f"{bill_day} Toronto Hydro.pdf (auto)"
+    assert row["notes"] == "Auto-added"
 
     # Second run in the same month does nothing (no login, no duplicate).
     seen.clear()

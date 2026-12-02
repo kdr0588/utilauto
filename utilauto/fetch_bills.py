@@ -19,7 +19,8 @@ from typing import List, Optional
 from .config import Config, load_config
 from .keychain import get_password
 from .notify import notify
-from .pdfdate import pdf_bill_date
+from .pdftext import bill_details
+from .sheets import build_row, log_bill
 from .providers import ALIASES, PROVIDERS
 from .storage import (
     DriveNotFoundError,
@@ -36,6 +37,7 @@ from .storage import (
 log = logging.getLogger("utilauto")
 
 SAVED, NOTHING_NEW, SKIPPED, FAILED, FOUND = "saved", "nothing new", "skipped", "failed", "found"
+SHEET_FAILED = "saved, sheet not updated"
 
 
 def setup_logging(log_dir: Path, verbose: bool) -> None:
@@ -105,15 +107,26 @@ def run_provider(pw, key: str, cfg: Config, base: Optional[Path], today: date, a
         data = provider.download(page, bill)
         if not is_pdf(data):
             raise RuntimeError("Downloaded file is not a PDF")
+        details = bill_details(data, cfg.slash_date_order, today, pcfg.amount_labels, pcfg.period_labels)
+        log.info("%s: PDF says bill date %s, period %s to %s, amount %s", name,
+                 details.bill_date, details.period_start, details.period_end,
+                 "?" if details.amount is None else f"${details.amount:,.2f}")
+        if details.missing:
+            log.info("%s: could not read %s. PDF text starts: %s", name,
+                     " and ".join(details.missing), details.text[:1500])
         if bill.bill_date is None:
-            bill.bill_date = pdf_bill_date(data, cfg.slash_date_order, not_after=today)
+            bill.bill_date = details.bill_date
             when = bill.bill_date.isoformat() if bill.bill_date else "unknown date"
             log.info("%s: bill date from the PDF: %s", name, when)
             if base and bill.bill_date and not args.force:
                 existing = bill_already_saved(base, pcfg.file_label, bill.bill_date)
                 if existing:
                     return name, NOTHING_NEW, f"newest bill ({when}) is already saved: {existing.parent.name}/{existing.name}"
+        file_name = bill_filename(bill.bill_date, pcfg.file_label, today)
+        row = build_row(key, details, file_name, today, cfg.sheets)
         if args.dry_run:
+            if cfg.sheets.enabled:
+                log.info("%s: would add sheet row: %s", name, row)
             return name, FOUND, f"found bill dated {when}, {len(data) // 1024} KB (dry run, not saved)"
 
         assert base is not None
@@ -121,9 +134,19 @@ def run_provider(pw, key: str, cfg: Config, base: Optional[Path], today: date, a
         if dup and not args.force:
             return name, NOTHING_NEW, f"newest bill is the same file as {dup.parent.name}/{dup.name}"
 
-        target = month_folder(base, today) / bill_filename(bill.bill_date, pcfg.file_label, today)
+        target = month_folder(base, today) / file_name
         write_atomic(target, data)
-        return name, SAVED, f"{target.parent.name}/{target.name}"
+        detail = f"{target.parent.name}/{target.name}"
+        if not cfg.sheets.enabled:
+            return name, SAVED, detail
+        try:
+            result = log_bill(row, cfg.sheets)
+        except Exception as exc:  # the PDF is saved either way
+            log.error("%s: sheet not updated: %s", name, exc)
+            return name, SHEET_FAILED, f"{detail}; sheet NOT updated ({exc})"
+        log.info("%s: sheet row %s (%s)", name, result.get("row"), result.get("status"))
+        note = " (check amount/period)" if details.missing else ""
+        return name, SAVED, f"{detail}; sheet row {result.get('row')} {result.get('status')}{note}"
     except Exception:
         save_debug(page, cfg.log_dir, key)
         raise
@@ -133,7 +156,7 @@ def run_provider(pw, key: str, cfg: Config, base: Optional[Path], today: date, a
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--only", action="append", help="hydro or distributel (repeatable)")
+    ap.add_argument("--only", action="append", help="hydro, distributel or enbridge (repeatable)")
     ap.add_argument("--headed", action="store_true", help="show the browser window")
     ap.add_argument("--dry-run", action="store_true", help="log in and find the bill, but save nothing")
     ap.add_argument("--force", action="store_true", help="download even if this month's bill is already saved")
@@ -153,7 +176,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         try:
             keys = [ALIASES[o.lower()] for o in args.only]
         except KeyError as exc:
-            ap.error(f"unknown provider {exc}; use hydro or distributel")
+            ap.error(f"unknown provider {exc}; use hydro, distributel or enbridge")
     keys = [k for k in keys if k in cfg.providers and cfg.providers[k].enabled]
 
     base: Optional[Path] = None
@@ -183,7 +206,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     for name, status, detail in results:
         log.info("%s: %s, %s", name, status, detail)
 
-    failed = [r for r in results if r[1] == FAILED]
+    failed = [r for r in results if r[1] in (FAILED, SHEET_FAILED)]
     if not args.no_notify:
         is_catch_up = today.day != 1
         quiet = is_catch_up and not failed and all(r[1] in (SKIPPED, NOTHING_NEW) for r in results)
